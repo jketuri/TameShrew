@@ -1,52 +1,93 @@
-
 #include "PlaybackVideo.hpp"
 
-PlaybackVideo::PlaybackVideo() : Video(),
+#include <string.h>
+#include <time.h>
+
+using namespace std;
+
+PlaybackVideo::PlaybackVideo() : osgART::Video(),
+                                 videoListStream(NULL),
                                  startTimer((time_t)0),
                                  videoImageTimer((time_t)0),
                                  videoImageStartTimer((time_t)0),
-                                 videoImageIndex(0)
+                                 videoImageIndex(0),
+                                 defaultWidth(640),
+                                 defaultHeight(480)
 {
-    memset(&m_config, 0, sizeof m_config);
-    memset(videoImage, 0, sizeof videoImage);
+    memset(&videoImageCoordinates, 0, sizeof videoImageCoordinates);
 }
 
-PlaybackVideo::PlaybackVideo(const PlaybackVideo &, 
-                             const CopyOp& copyop/* = CopyOp::SHALLOW_COPY*/)
-{       
+PlaybackVideo::PlaybackVideo(const PlaybackVideo &,
+                             const osg::CopyOp&/* = CopyOp::SHALLOW_COPY*/) : osgART::Video(),
+                                                                          videoListStream(NULL),
+                                                                          startTimer((time_t)0),
+                                                                          videoImageTimer((time_t)0),
+                                                                          videoImageStartTimer((time_t)0),
+                                                                          videoImageIndex(0),
+                                 defaultWidth(640),
+                                 defaultHeight(480)
+{
+    memset(&videoImageCoordinates, 0, sizeof videoImageCoordinates);
 }
 
-PlaybackVideo::~PlaybackVideo() 
+PlaybackVideo::~PlaybackVideo()
 {
     this->close(false);
 }
 
-PlaybackVideo& 
+PlaybackVideo&
 PlaybackVideo::operator=(const PlaybackVideo &)
 {
     return *this;
 }
 
-void
-PlaybackVideo::open()
+osgART::VideoStream *
+PlaybackVideo::stream()
+{
+    return _videoStreamList.empty() ? NULL : _videoStreamList[0].get();
+}
+
+bool
+PlaybackVideo::init()
 {
     if (!clear()) {
-        return;
+        // nothing recorded yet: a black image of the default size
+        _videoStreamList.clear();
+        osg::ref_ptr<osgART::VideoStream> videoStream = new osgART::VideoStream();
+        videoStream->allocateImage(defaultWidth, defaultHeight, 1, GL_RGB, GL_UNSIGNED_BYTE, 1);
+        memset(videoStream->data(), 0, videoStream->getTotalSizeInBytes());
+        videoStream->setDataVariance(osg::Object::DYNAMIC);
+        _videoStreamList.push_back(videoStream);
+        return false;
     }
     // report the actual image size
-    notify() << std::dec << "PlaybackVideo::open() size of video " << 
+    osg::notify(osg::INFO) << std::dec << "PlaybackVideo::init() size of video " <<
         videoImage[0]->s() << " x " << videoImage[0]->t() << std::endl;
-    // create an image that same size (packing set to 1)
-    this->allocateImage(videoImage[0]->s(), videoImage[0]->t(), videoImage[0]->r(),
-                        videoImage[0]->getPixelFormat(), videoImage[0]->getDataType(), 1);
-
-    this->setDataVariance(Object::DYNAMIC);
+    // create a stream of the same size (packing set to 1)
+    _videoStreamList.clear();
+    osg::ref_ptr<osgART::VideoStream> videoStream = new osgART::VideoStream();
+    videoStream->allocateImage(videoImage[0]->s(), videoImage[0]->t(), videoImage[0]->r(),
+                               videoImage[0]->getPixelFormat(), videoImage[0]->getDataType(), 1);
+    videoStream->setDataVariance(osg::Object::DYNAMIC);
+    _videoStreamList.push_back(videoStream);
+    return true;
 }
 
 void
-PlaybackVideo::close(bool waitForThread)
+PlaybackVideo::closeVideoList()
 {
-    videoListStream->close();
+    if (videoListStream != NULL) {
+        videoListStream->close();
+        delete videoListStream;
+        videoListStream = NULL;
+    }
+}
+
+bool
+PlaybackVideo::close(bool/* waitForThread*/)
+{
+    closeVideoList();
+    return true;
 }
 
 void
@@ -62,13 +103,18 @@ PlaybackVideo::seek(double time)
             return;
         }
     }
-    ImageStream::seek(time);
+    if (stream() != NULL) {
+        stream()->seek(time);
+    }
 }
 
 void
 PlaybackVideo::play()
 {
-    if (getStatus() != PAUSED) {
+    if (stream() == NULL) {
+        return;
+    }
+    if (stream()->getStatus() != osg::ImageStream::PAUSED) {
         close(false);
         if (!clear()) {
             return;
@@ -78,13 +124,15 @@ PlaybackVideo::play()
         videoImageStartTimer = videoImageTimer;
         time(&startTimer);
     }
-    ImageStream::play();
+    stream()->play();
 }
 
 void
 PlaybackVideo::pause()
 {
-    ImageStream::pause();
+    if (stream() != NULL) {
+        stream()->pause();
+    }
 }
 
 void
@@ -92,29 +140,37 @@ PlaybackVideo::rewind()
 {
     pause();
     seek(0);
-    ImageStream::rewind();
+    if (stream() != NULL) {
+        stream()->rewind();
+    }
 }
 
-void
-PlaybackVideo::update(NodeVisitor* nv)
+osg::ImageStream::StreamStatus
+PlaybackVideo::getPlaybackStatus()
 {
-    if (getStatus() == PLAYING && videoImage[videoImageIndex].valid()) {
+    return stream() != NULL ? stream()->getStatus() : osg::ImageStream::INVALID;
+}
+
+bool
+PlaybackVideo::update(osg::NodeVisitor* nv)
+{
+    if (stream() != NULL && stream()->getStatus() == osg::ImageStream::PLAYING &&
+        videoImage[videoImageIndex].valid()) {
         time_t timer;
         time(&timer);
         if (timer - startTimer >= videoImageTimer - videoImageStartTimer) {
             OpenThreads::ScopedLock<OpenThreads::Mutex> _lock(this->getMutex());
-            Timer t;
-            this->setImage(videoImage[videoImageIndex]->s(), videoImage[videoImageIndex]->t(), videoImage[videoImageIndex]->r(),
-                           videoImage[videoImageIndex]->getInternalTextureFormat(),
-                           videoImage[videoImageIndex]->getPixelFormat(),
-                           videoImage[videoImageIndex]->getDataType(),
-                           videoImage[videoImageIndex]->data(), Image::NO_DELETE, 1);
-
+            osg::Timer t;
+            osg::Image *image = videoImage[videoImageIndex].get();
+            // the stream shows the image data without copying it
+            stream()->setImage(image->s(), image->t(), image->r(),
+                               image->getInternalTextureFormat(),
+                               image->getPixelFormat(),
+                               image->getDataType(),
+                               image->data(), osg::Image::NO_DELETE, 1);
             // hopefully report some interesting data
             if (nv) {
-                    
-                const FrameStamp *framestamp = nv->getFrameStamp();
-
+                const osg::FrameStamp *framestamp = nv->getFrameStamp();
                 if (framestamp && _stats.valid()) {
                     _stats->setAttribute(framestamp->getFrameNumber(),
                                          "Capture time taken", t.time_m());
@@ -127,30 +183,21 @@ PlaybackVideo::update(NodeVisitor* nv)
                 rewind();
             }
         }
+        return true;
     }
-}
-
-VideoConfiguration* 
-PlaybackVideo::getVideoConfiguration() 
-{
-    return &m_config;
-}
-
-bool
-PlaybackVideo::relocateVessel(const Coordinates &coordinates)
-{
     return false;
 }
 
-void
-PlaybackVideo::releaseImage() 
+bool
+PlaybackVideo::relocateVessel(const Coordinates &/*coordinates*/)
 {
+    return false;
 }
 
 bool
 PlaybackVideo::readVideoImageData(string &name)
 {
-    if (videoListStream->eof()
+    if (videoListStream == NULL || videoListStream->eof()
         || !getline(*videoListStream, name)) {
         return false;
     }
@@ -184,7 +231,7 @@ PlaybackVideo::readVideoImageData(string &name)
     return true;
 }
 
-Image *
+osg::Image *
 PlaybackVideo::readVideoImage()
 {
     string name;
@@ -192,21 +239,22 @@ PlaybackVideo::readVideoImage()
         return NULL;
     }
     stringstream nameStream;
-    nameStream << m_config.deviceconfig << FILE_SEPARATOR << name;
+    nameStream << getOrCreateConfiguration()->config << FILE_SEPARATOR << name;
     name = nameStream.str();
-    return readImageFile(name);
+    return osgDB::readImageFile(name);
 }
 
 bool
 PlaybackVideo::clear()
 {
-    string videoListFilename = m_config.deviceconfig;
+    closeVideoList();
+    string videoListFilename = getOrCreateConfiguration()->config;
     videoListFilename.append(".txt");
     videoListStream = new osgDB::ifstream(videoListFilename.c_str(), ios::app);
     videoImageIndex = 0;
-
     // check if the video was successfully opened
     if (!videoListStream->is_open()) {
+        closeVideoList();
         return false;
     }
     videoImage[0] = readVideoImage();

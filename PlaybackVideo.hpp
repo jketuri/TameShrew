@@ -1,142 +1,85 @@
+#ifndef _js_PlaybackVideo_hpp_
+#define _js_PlaybackVideo_hpp_
+
 #include <osg/Object>
+#include <osg/ImageStream>
 #include <osg/Notify>
 #include <osg/Timer>
-
 #include <osgDB/FileUtils>
-
+#include <osgDB/ReadFile>
+#include <osgDB/fstream>
 #include <iostream>
 #include <iomanip>
 #include <string>
 
 #include <osgART/PluginManager>
 #include <osgART/Video>
-#include <osgART/VideoConfig>
-#include <osgDB/ReadFile>
+#include <osgART/VideoConfiguration>
+#include <osgART/VideoStream>
+
 #include "Datum.hpp"
 #include "common.hpp"
 
-using namespace osg;
-using namespace osgART;
-using namespace osgDB;
-
-class PlaybackVideo : public Video
+/**
+ * Plays back the images LiveView has recorded in a "video_<n>" directory.
+ * The directory has a "video_<n>.txt" list next to it whose lines are the
+ * image file names (which carry the time and the coordinates of the image).
+ *
+ * It is an osgART::Video: the frames are delivered through its VideoStream
+ * (see getStream()).  The directory is given in
+ * getOrCreateConfiguration()->config.
+ */
+class PlaybackVideo : public osgART::Video
 {
-public:        
-    // Standard Services
-    
-    /** 
-     * Default constructor. It creates a video source from a configuration string
-     * pointing to video image directory.
-     */
+public:
     PlaybackVideo();
-    
-    /** 
-     * Copy constructor.
-     *
-     */
-    PlaybackVideo(const PlaybackVideo &, 
-                  const CopyOp& copyop = CopyOp::SHALLOW_COPY);
-    
-    /** 
-     * Destructor.
-     *
-     */
-    ~PlaybackVideo();   
 
-    virtual Object* cloneType() const 
-    { 
-        return new PlaybackVideo(); 
-    }
-    
-    virtual Object* clone(const CopyOp& copyop) const 
-    { 
-        return new PlaybackVideo(*this,copyop); 
-    }
-    
-    virtual bool isSameKindAs(const Object* obj) const 
-    {
-        return dynamic_cast<const PlaybackVideo*>(obj) != 0; 
-    }
-    
-    virtual const char* libraryName() const 
-    {
-        return "osgART"; 
-    }
-    
-    virtual const char* className() const 
-    {
-        return "PlaybackVideo";
-    }
-    
-    /** 
-     * Affectation operator.
-     *
-     */
+    PlaybackVideo(const PlaybackVideo &,
+                  const osg::CopyOp& copyop = osg::CopyOp::SHALLOW_COPY);
+
+    virtual ~PlaybackVideo();
+
+    META_Object(osgART, PlaybackVideo)
+
     PlaybackVideo& operator = (const PlaybackVideo &);
-    
-    /**
-     * Open the video stream. Access the video stream (hardware or file) and get an handle on it.
-     */
-    void open();
-    
-    /**
-     * Close the video stream. Terminates the connection with the video stream and clean handle.
-     */
-    void close(bool = true);
+
+    /** Size of the stream when no images are recorded yet. */
+    void setDefaultSize(int width, int height) { defaultWidth = width; defaultHeight = height; }
+
+    /** Reads the first image and allocates the stream. */
+    virtual bool init();
+    virtual bool close(bool waitForThread = true);
+    virtual bool start() { return true; }
+    virtual bool stop() { return true; }
+    /** Delivers the next recorded image when it is due. */
+    virtual bool update(osg::NodeVisitor* nv = 0L);
 
     void seek(double time);
-
-    /**
-     * Start the video stream grabbing. Start to get image from the video stream. In function of the 
-     * implementation on different platform, this function can run a thread, signal or 
-     * real-time function.
-     */
     void play();
-    
-    /**
-     * Stop the video stream grabbing. Stop to get image from the video stream. In function 
-     * of the implementation on different platform, this function can stop a thread, signal or 
-     * real-time function. 
-     */
     void pause();
-    
     void rewind();
 
-    /**
-     * Update the video stream grabbing. Try to get an image of the video instance, usable 
-     * by your application.
-     */
-    void update(NodeVisitor* nv);
-    
+    /** Status of the playback (the status of the video stream). */
+    osg::ImageStream::StreamStatus getPlaybackStatus();
 
-    /** 
-     * Deallocate image memory. Deallocates any internal memory allocated by the instance of this
-     * class.
-     */      
-    void releaseImage();
-    
-    virtual VideoConfiguration* getVideoConfiguration();
-
+    /** Called for each image shown; LiveView moves the vessel here. */
     virtual bool relocateVessel(const Coordinates &coordinates);
 
 private:
-
     osgDB::ifstream *videoListStream;
-
-    VideoConfiguration m_config;
-
     Coordinates videoImageCoordinates;
     time_t startTimer;
     time_t videoImageTimer;
     time_t videoImageStartTimer;
-    ref_ptr<Image> videoImage[2];
+    osg::ref_ptr<osg::Image> videoImage[2];
     int videoImageIndex;
-
-    bool
-    readVideoImageData(string &name);
-    Image *
-    readVideoImage();
-    bool
-    clear();
-
+    int defaultWidth;
+    int defaultHeight;
+    bool readVideoImageData(std::string &name);
+    osg::Image *readVideoImage();
+    bool clear();
+    void closeVideoList();
+    osgART::VideoStream *stream();
 };
+
+#endif

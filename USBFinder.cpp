@@ -1,6 +1,8 @@
 
 #include "USBFinder.hpp"
 
+
+#ifdef USE_WIN_USB
 //#define DEBUG_USBFinder
 
 using namespace common;
@@ -113,3 +115,55 @@ vector<string> USBFinder::findUSBDevices(const string &forDeviceSetupClass)
     SetupDiDestroyDeviceInfoList(hDeviceInfo);
     return usbDevices;
 }
+
+#else
+
+#include <dirent.h>
+#include <algorithm>
+#include <fstream>
+#include <sys/stat.h>
+
+// Linux: every camera shows up in /sys/class/video4linux as one or more
+// videoN nodes; only the first node (index 0) of a device captures images.
+vector<string> USBFinder::findUSBDevices(const string &forDeviceSetupClass)
+{
+    vector<string> usbDevices;
+    if (forDeviceSetupClass != "Image") {
+        return usbDevices;
+    }
+    const string sysDir = "/sys/class/video4linux";
+    DIR *dir = opendir(sysDir.c_str());
+    if (dir == NULL) {
+        return usbDevices;
+    }
+    vector<string> nodes;
+    for (struct dirent *entry = readdir(dir); entry != NULL; entry = readdir(dir)) {
+        string name = entry->d_name;
+        if (name.compare(0, 5, "video") != 0) {
+            continue;
+        }
+        int index = 0;
+        ifstream indexFile((sysDir + "/" + name + "/index").c_str());
+        if (indexFile.is_open()) {
+            indexFile >> index;
+        }
+        if (index == 0) {
+            nodes.push_back(name);
+        }
+    }
+    closedir(dir);
+    // sort by the number of the node: video2 before video10
+    sort(nodes.begin(), nodes.end(), [](const string &a, const string &b) {
+            return a.size() != b.size() ? a.size() < b.size() : a < b;
+        });
+    for (size_t i = 0; i < nodes.size(); i++) {
+        string path = "/dev/" + nodes[i];
+        struct stat st;
+        if (stat(path.c_str(), &st) == 0) {
+            usbDevices.push_back(path);
+        }
+    }
+    return usbDevices;
+}
+
+#endif

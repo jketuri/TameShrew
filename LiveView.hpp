@@ -11,36 +11,50 @@
 #include <osg/ImageUtils>
 #include <osg/NodeCallback>
 #include <osg/Switch>
-#include <osgART/Calibration>
+#include <osg/ImageStream>
+#include <osg/Texture2D>
+#include <osg/TextureRectangle>
+#include <osgART/CameraConfiguration>
 #include <osgART/Foundation>
-#include <osgART/GeometryUtils>
-#include <osgART/MarkerCallback>
 #include <osgART/PluginManager>
-#include <osgART/TransformFilterCallback>
+#include <osgART/Target>
+#include <osgART/TargetCallback>
+#include <osgART/TrackerCallback>
+#include <osgART/TrackerUtils>
 #include <osgART/Utils>
+#include <osgART/Video>
+#include <osgART/VideoCallback>
+#include <osgART/VideoConfiguration>
 #include <osgART/VideoGeode>
 #include <osgART/VideoLayer>
+#include <osgART/VideoStream>
+#include <osgART/VisualTracker>
 #include <osgDB/FileUtils>
 #include <osgDB/ReadFile>
 #include <osgDB/WriteFile>
+#include <osgEarth/AnnotationData>
+#include <osgEarth/AnnotationRegistry>
+#include <osgEarth/AutoClipPlaneHandler>
+#include <osgEarth/Color>
+#include <osgEarth/Common>
+#include <osgEarth/Controls>
+#include <osgEarth/DateTime>
+#include <osgEarth/EarthManipulator>
+#include <osgEarth/GeoData>
 #include <osgEarth/GeoMath>
+#include <osgEarth/LatLongFormatter>
+#include <osgEarth/MGRSFormatter>
 #include <osgEarth/MapNode>
-#include <osgEarth/XmlUtils>
+#include <osgEarth/MouseCoordsTool>
+#include <osgEarth/Notify>
+#include <osgEarth/ScreenSpaceLayout>
+#include <osgEarth/SimpleOceanLayer>
+#include <osgEarth/Sky>
+#include <osgEarth/SpatialReference>
+#include <osgEarth/StringUtils>
 #include <osgEarth/Viewpoint>
-#include <osgEarthAnnotation/AnnotationRegistry>
-#include <osgEarthAnnotation/AnnotationData>
-#include <osgEarthAnnotation/Decluttering>
+#include <osgEarth/XmlUtils>
 #include <osgEarthDrivers/kml/KML>
-#include <osgEarthDrivers/ocean_surface/OceanSurface>
-#include <osgEarthSymbology/Color>
-#include <osgEarthUtil/AutoClipPlaneHandler>
-#include <osgEarthUtil/Controls>
-#include <osgEarthUtil/EarthManipulator>
-#include <osgEarthUtil/LatLongFormatter>
-#include <osgEarthUtil/MGRSFormatter>
-#include <osgEarthUtil/MouseCoordsTool>
-#include <osgEarthUtil/ObjectPlacer>
-#include <osgEarthUtil/SkyNode>
 #include <osgGA/TrackballManipulator>
 #include <osgGA/FlightManipulator>
 #include <osgGA/DriveManipulator>
@@ -58,8 +72,8 @@
 #include <sys/stat.h>
 #include <sys/timeb.h>
 #include <iostream>
+#include <mutex>
 #include <vector>
-
 #include "Datum.hpp"
 #include "Garmin.hpp"
 #include "NMEA.hpp"
@@ -76,12 +90,30 @@ using namespace osgGA;
 using namespace osgDB;
 using namespace osgEarth::Util;
 using namespace osgEarth::Util::Controls;
-using namespace osgEarth::Symbology;
-using namespace osgEarth::Drivers;
-using namespace osgEarth::Annotation;
 using namespace osgViewer;
 using namespace std;
-
+// osgEarth 3 keeps most of its classes in namespace osgEarth directly
+using osgEarth::AnnotationData;
+using osgEarth::AnnotationRegistry;
+using osgEarth::AutoClipPlaneCullCallback;
+using osgEarth::Color;
+using osgEarth::Contrib::MouseCoordsTool;
+using osgEarth::Contrib::MouseCoordsLabelCallback;
+using osgEarth::Config;
+using osgEarth::ConfigSet;
+using osgEarth::DateTime;
+using osgEarth::GeoPoint;
+using osgEarth::LatLongFormatter;
+using osgEarth::MGRSFormatter;
+using osgEarth::MapNode;
+using osgEarth::SimpleOceanLayer;
+using osgEarth::SkyNode;
+using osgEarth::SpatialReference;
+using osgEarth::Stringify;
+using osgEarth::URI;
+using osgEarth::Viewpoint;
+using osgEarth::XmlDocument;
+using osgEarth::trim;
 class ImageData;
 class LiveView;
 class TrackData;
@@ -108,11 +140,10 @@ class VideoCallback : public NodeCallback
 public:
 
     VideoCallback(LiveView &liveView, Video *video, int videoIndex);
-
     virtual void operator()(Node *node, NodeVisitor *nodeVisitor);
-
     LiveView &liveView;
-    Video *video;
+    ref_ptr<Video> video;
+    ref_ptr<PlaybackVideo> playbackVideo;
     int videoIndex;
     osgDB::ofstream *videoListStream;
     Coordinates imageVesselCoordinates;
@@ -120,13 +151,13 @@ public:
 
 };
 
-class EventHandler : public GUIEventHandler
+class LiveViewEventHandler : public GUIEventHandler
 {
 
 public:
     LiveView &liveView;
 
-    EventHandler(LiveView &liveView);
+    LiveViewEventHandler(LiveView &liveView);
 
     bool handle(const GUIEventAdapter &eventAdapter, GUIActionAdapter &actionAdapter);
 
@@ -164,19 +195,25 @@ class LiveView
 {
 
 public:
-    static enum Action {action_normal_zoom_level, action_change_tether_mode, action_change_view, action_change_video_view, action_write_video_snapshots, action_record_pause, action_play_pause, action_stop, action_cue, action_rewind};
+    enum Action {action_normal_zoom_level, action_change_tether_mode, action_change_view, action_change_video_view, action_write_video_snapshots, action_record_pause, action_play_pause, action_stop, action_cue, action_rewind};
     static const char *actionNames[];
     static const char *actionKeys[];
 
     NMEA nmea;
     osgDB::ofstream *nmeaOutStream;
-    VIDEO *playbackVideos;
+    ref_ptr<PlaybackVideo> *playbackVideos;
     VIDEO_CALLBACK *videoCallbacks;
     EarthManipulator *earthManipulator;
     Control *controlPanel;
-    OceanSurfaceNode* ocean;
-    SkyNode *sky;
-    ObjectPlacer *objectPlacer;
+    ref_ptr<SimpleOceanLayer> ocean;
+    ref_ptr<SkyNode> sky;
+    ref_ptr<osgEarth::MapNode> mapNode;
+    // the GPS threads and the render thread both touch the vessel state
+    std::recursive_mutex vesselMutex;
+    bool vesselDirty;
+    bool vesselAngleDirty;
+    bool homeViewpointPending;
+    bool tethered;
     ref_ptr<Switch> modelSwitch;
     ref_ptr<Switch> videoModelSwitch;
     ref_ptr<Switch> playbackVideoModelSwitch;
@@ -211,8 +248,9 @@ public:
     bool useTracker;
     bool recordVideoImages;
     int socketPort;
-    int _video_id;
-    int _tracker_id;
+    string _video_name;
+    string _tracker_name;
+    string videoConfig;
     double angleSeconds;
     double lastTrackAngle;
     double vesselAngle;
@@ -251,7 +289,8 @@ public:
     void stop();
     void cue();
     void rewind();
-    void addTexturedQuad(osgART::VideoGeode& geode,
+    void addTexturedQuad(osgART::VideoGeode& geode, Image *image,
+                         bool useTextureRectangle,
                          float width, float height,
                          float x, float y);
     Group* createImageBackground(Image *video);
@@ -263,6 +302,8 @@ public:
     void readNMEA(const string &filePath);
     void extrapolateVesselCoordinates();
     bool relocateVessel(bool extraPolate);
+    void applyVessel();
+    Viewpoint tetherViewpoint();
     void setVesselAngle();
     void writeVideoImage(Video *video, string name, int videoIndex);
     void flipVideoImages();

@@ -15,7 +15,6 @@
 #include <DEVPKEY.h>
 #include <SetupAPI.h>
 #else
-#include <libusb-1.0/libusb.h>
 #endif
 #include <vector>
 
@@ -27,10 +26,16 @@ class USBFinder
 {
 public:
 
+    /**
+     * Windows: friendly names of the devices of a device setup class ("Image" for cameras).
+     * Linux: for "Image" the Video4Linux capture device nodes (/dev/videoN).
+     */
     static vector<string> findUSBDevices(const string &forDeviceSetupClass);
 
 private:
+#ifdef USE_WIN_USB
     static PCHAR getDeviceProperty(HDEVINFO hDeviceInfo, SP_DEVINFO_DATA devInfoData, DWORD property, DWORD &propertyRegDataType, DWORD &size);
+#endif
 };
 
 #endif

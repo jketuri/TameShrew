@@ -108,7 +108,17 @@ void common::Properties::load(const string &filePath)
                 if (token != "=") {
                     continue;
                 }
-                string value = Support::trim(tokens.nextToken());
+                // the value is everything up to a trailing comment, so it can
+                // contain "=" (for example videoConfig=-module=V4L2 -dev=/dev/video0)
+                string value;
+                while (tokens.hasMoreTokens()) {
+                    token = tokens.nextToken();
+                    if (token == "#") {
+                        break;
+                    }
+                    value += token;
+                }
+                value = Support::trim(value);
                 insert(value_type(name, new string(value)));
             }
         }

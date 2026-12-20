@@ -16,9 +16,9 @@ else
 OPTIONS="-O2"
 fi
 
-gcc $OPTIONS -I../TameShrew_osgART/include -W -Wall -fPIC -c Datum.cpp LiveView.cpp NMEA.cpp ObjectPlacer.cpp SerialStream.cpp SocketStream.cpp USBStream.cpp common.cpp
+gcc $OPTIONS -I../TameShrew_osgART/include -I../osgearth/build_include -I../osgearth/src -W -Wall -fPIC -c Datum.cpp Garmin.cpp LiveView.cpp NMEA.cpp PlaybackVideo.cpp SerialStream.cpp SocketStream.cpp USBFinder.cpp USBStream.cpp common.cpp
 check
-libtool --mode=link gcc $OPTIONS Datum.o LiveView.o NMEA.o SerialStream.o SocketStream.o USBStream.o common.o -lGL -lstdc++ -lexif -ljpeg -lm -losg -losgDB -losgGA -losgParticle -losgSim -losgText -losgUtil -losgViewer -lportaudio -ltiff -lz -lOpenThreads -o LiveView
+libtool --mode=link gcc $OPTIONS -L../TameShrew_osgART/lib -L../osgearth/src/osgEarth Datum.o Garmin.o LiveView.o NMEA.o PlaybackVideo.o SerialStream.o SocketStream.o USBFinder.o USBStream.o common.o -lGL -lstdc++ -lexif -ljpeg -lm -losg -losgART -losgDB -losgEarth -losgGA -losgParticle -losgSim -losgText -losgUtil -losgViewer -lportaudio -ltiff -lusb-1.0 -lz -lOpenThreads -o LiveView
 check
 ls -l LiveView
 check

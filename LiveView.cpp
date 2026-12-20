@@ -95,7 +95,7 @@ namespace
 
         virtual void onValueChanged( class Control* control, float value )
         {
-            liveView.sky->setDateTime( 2011, 3, 6, value );
+            liveView.sky->setDateTime(DateTime(2011, 3, 6, value));
         }
 
     public:
@@ -150,8 +150,7 @@ namespace
 
         virtual void onValueChanged( class Control* control, float value )
         {
-            liveView.ocean->options().seaLevel() = value;
-            liveView.ocean->dirty();
+            liveView.ocean->setSeaLevel(value);
         }
 
     public:
@@ -162,37 +161,29 @@ namespace
 
     };
 
-    class ChangeLowFeather : public ControlEventHandler
+    class ChangeMaxAltitude : public ControlEventHandler
     {
         LiveView &liveView;
-
         virtual void onValueChanged( class Control* control, float value )
         {
-            liveView.ocean->options().lowFeatherOffset() = value;
-            liveView.ocean->dirty();
+            liveView.ocean->setMaxAltitude(value);
         }
-
     public:
-
-        ChangeLowFeather(LiveView &liveView) : liveView(liveView)
+        ChangeMaxAltitude(LiveView &liveView) : liveView(liveView)
         {
         }
 
     };
 
-    class ChangeHighFeather : public ControlEventHandler
+    class ChangeOpacity : public ControlEventHandler
     {
         LiveView &liveView;
-
         virtual void onValueChanged( class Control* control, float value )
         {
-            liveView.ocean->options().highFeatherOffset() = value;
-            liveView.ocean->dirty();
+            liveView.ocean->setOpacity(value);
         }
-
     public:
-
-        ChangeHighFeather(LiveView &liveView) : liveView(liveView)
+        ChangeOpacity(LiveView &liveView) : liveView(liveView)
         {
         }
 
@@ -211,7 +202,7 @@ public:
     OceanControlFactory(LiveView &liveView) : liveView(liveView) {
     }
 
-    Control *create(OceanSurfaceNode* ocean,
+    Control *create(SimpleOceanLayer* ocean,
                     osgViewer::View*  view   ) const
     {
         VBox* main = new VBox();
@@ -234,26 +225,26 @@ public:
         oceanBox2->setChildSpacing( 10 );
         oceanBox2->setHorizFill( true );
 
-        oceanBox2->addControl( new LabelControl("Low Feather: ", 16) );
+        oceanBox2->addControl( new LabelControl("Max Altitude: ", 16) );
 
-        HSliderControl* lfSlider = oceanBox2->addControl(new HSliderControl( -1000.0, 250.0f, -100.0f ));
+        HSliderControl* lfSlider = oceanBox2->addControl(new HSliderControl( 0.0f, 50000.0f, 25000.0f ));
         lfSlider->setBackColor( Color::Gray );
         lfSlider->setHeight( 12 );
         lfSlider->setHorizFill( true, 200 );
-        lfSlider->addEventHandler( new ChangeLowFeather(liveView) );
+        lfSlider->addEventHandler( new ChangeMaxAltitude(liveView) );
 
         HBox* oceanBox3 = main->addControl(new HBox());
         oceanBox3->setChildVertAlign( Control::ALIGN_CENTER );
         oceanBox3->setChildSpacing( 10 );
         oceanBox3->setHorizFill( true );
 
-        oceanBox3->addControl( new LabelControl("High Feather: ", 16) );
+        oceanBox3->addControl( new LabelControl("Opacity: ", 16) );
 
-        HSliderControl* hfSlider = oceanBox3->addControl(new HSliderControl( -500.0f, 500.0f, -10.0f ));
+        HSliderControl* hfSlider = oceanBox3->addControl(new HSliderControl( 0.0f, 1.0f, 1.0f ));
         hfSlider->setBackColor( Color::Gray );
         hfSlider->setHeight( 12 );
         hfSlider->setHorizFill( true, 200 );
-        hfSlider->addEventHandler( new ChangeHighFeather(liveView) );
+        hfSlider->addEventHandler( new ChangeOpacity(liveView) );
 
         return main;
     }
@@ -333,51 +324,6 @@ public:
 
 };
 
-/**
- * Visitor that builds a UI control for a loaded KML file.
- */
-class KMLUIBuilder : public NodeVisitor
-{
-    LiveView &liveView;
-    ControlCanvas* _canvas;
-    osgEarth::Util::Grid* _grid;
-
-    void apply( Node& node )
-    {
-        AnnotationData* data = dynamic_cast<AnnotationData*>( node.getUserData() );
-        if ( data ) {
-            ControlVector row;
-            CheckBoxControl* cb = new CheckBoxControl( node.getNodeMask() != 0, new ToggleNodeHandler( &node ) );
-            cb->setSize( 12, 12 );
-            row.push_back( cb );
-            string name = data->getName().empty() ? "<unnamed>" : data->getName();
-            LabelControl* label = new LabelControl( name, 14.0f );
-            label->setMargin(Gutter(0,0,0,(this->getNodePath().size()-3)*20));
-            if ( data->getViewpoint() ) {
-                label->addEventHandler( new ClickViewpointHandler(liveView, *data->getViewpoint()) );
-                label->setActiveColor( Color::Blue );
-            }
-            row.push_back( label );
-            _grid->addControls( row );
-        }
-        traverse(node);
-    }
-
-public:
-
-    KMLUIBuilder( LiveView &liveView, ControlCanvas* canvas ) : liveView(liveView), NodeVisitor(NodeVisitor::TRAVERSE_ALL_CHILDREN), _canvas(canvas)
-    {
-        _grid = new osgEarth::Util::Grid();
-        _grid->setAbsorbEvents( true );
-        _grid->setPadding( 5 );
-        _grid->setVertAlign( Control::ALIGN_TOP );
-        _grid->setHorizAlign( Control::ALIGN_LEFT );
-        _grid->setBackColor( Color(Color::Black,0.5) );
-        _canvas->addControl( _grid );
-    }
-
-};
-
 //------------------------------------------------------------------------
 
 namespace
@@ -446,7 +392,8 @@ public:
                 num->setPadding( 4 );
                 grid->setControl( 0, i, num );
 
-                Control* vpc = new LabelControl(vp.getName().empty() ? "<no name>" : vp.getName(), 16.0f);
+                const std::string vpName = vp.name().get();
+                Control* vpc = new LabelControl(vpName.empty() ? "<no name>" : vpName, 16.0f);
                 vpc->setPadding( 4 );
                 vpc->setHorizFill( true );
                 vpc->setActiveColor( Color::Blue );
@@ -521,10 +468,10 @@ namespace
         bool handle( const GUIEventAdapter& ea, GUIActionAdapter& aa )
         {
             if ( ea.getEventType() == ea.PUSH && liveView.videoNumber > 0 ) {
-                float left = (ea.getXnormalized() + 1.0f) / 2.0f * (float)liveView.playbackVideos[liveView.videoNumber]->s() / 4.0f,
-                    right = left + ((float)liveView.playbackVideos[liveView.videoNumber]->s() / 2.0f),
-                    bottom = (ea.getYnormalized() + 1.0f) / 2.0f * (float)liveView.playbackVideos[liveView.videoNumber]->t() / 4.0f,
-                    top = bottom + ((float)liveView.playbackVideos[liveView.videoNumber]->t() / 2.0f);
+                float left = (ea.getXnormalized() + 1.0f) / 2.0f * (float)liveView.playbackVideos[liveView.videoNumber - 1]->getStream()->s() / 4.0f,
+                    right = left + ((float)liveView.playbackVideos[liveView.videoNumber - 1]->getStream()->s() / 2.0f),
+                    bottom = (ea.getYnormalized() + 1.0f) / 2.0f * (float)liveView.playbackVideos[liveView.videoNumber - 1]->getStream()->t() / 4.0f,
+                    top = bottom + ((float)liveView.playbackVideos[liveView.videoNumber - 1]->getStream()->t() / 2.0f);
                 cout << "left=" << left << ",right=" << right << ",bottom=" << bottom << ",top=" << top << endl;
                 VideoLayer* imageBackground = (VideoLayer *)liveView.playbackVideoModelSwitch->getChild(liveView.videoNumber);
                 imageBackground->setProjectionMatrixAsOrtho2D(left, right, bottom, top);
@@ -588,8 +535,18 @@ VideoCallback::VideoCallback(LiveView &liveView, Video *video, int videoIndex) :
 
 void VideoCallback::operator()(Node *node, NodeVisitor *nodeVisitor)
 {
+    // osgART does not update the videos on its own: grab the new frames here,
+    // before the tracker (which is nested in this callback) looks at them
+    video->update(nodeVisitor);
+    if (playbackVideo.valid()) {
+        playbackVideo->update(nodeVisitor);
+    }
     if (imageVesselCoordinatesUpdated) {
-        video->update(nodeVisitor);
+        Coordinates coordinates;
+        {
+            std::lock_guard<std::recursive_mutex> lock(liveView.vesselMutex);
+            coordinates = imageVesselCoordinates;
+        }
         time_t timer = 0;
         if (liveView.garminSeconds != 0.0) {
             timer = (time_t)liveView.garminTime + (time_t)liveView.garminSeconds;
@@ -598,20 +555,19 @@ void VideoCallback::operator()(Node *node, NodeVisitor *nodeVisitor)
         }
         struct tm *tm = gmtime(&timer);
         stringstream nameStream;
-        nameStream << (1900 + tm->tm_year) << "-" << (tm->tm_mon + 1) << "-" << tm->tm_mday << "_" << tm->tm_hour << "_" << tm->tm_min << "_" << tm->tm_sec << "_lat_" << imageVesselCoordinates.y << "_lon_" << imageVesselCoordinates.x;
+        nameStream << (1900 + tm->tm_year) << "-" << (tm->tm_mon + 1) << "-" << tm->tm_mday << "_" << tm->tm_hour << "_" << tm->tm_min << "_" << tm->tm_sec << "_lat_" << coordinates.y << "_lon_" << coordinates.x;
         string name = nameStream.str();
         Support::findAndReplace(name, ".", "-");
         imageVesselCoordinatesUpdated = false;
-        liveView.writeVideoImage(video, name + "." + IMAGE_FILE_TYPE, videoIndex);
+        liveView.writeVideoImage(video.get(), name + "." + IMAGE_FILE_TYPE, videoIndex);
     }
     this->NodeCallback::operator()(node, nodeVisitor);
 }
-
-EventHandler::EventHandler(LiveView &liveView) : liveView(liveView)
+LiveViewEventHandler::LiveViewEventHandler(LiveView &liveView) : liveView(liveView)
 {
 }
 
-bool EventHandler::handle(const GUIEventAdapter &eventAdapter, GUIActionAdapter &actionAdapter) {
+bool LiveViewEventHandler::handle(const GUIEventAdapter &eventAdapter, GUIActionAdapter &actionAdapter) {
     (void)&actionAdapter;
     switch (eventAdapter.getEventType()) {
     case GUIEventAdapter::KEYDOWN: {
@@ -660,6 +616,7 @@ protected:
         cout << "pvtData alt=" << pvtData.alt << ", epe=" << pvtData.epe << ", eph=" << pvtData.eph << ", epv=" << pvtData.epv << ", fix=" << pvtData.fix << ", tow=" << pvtData.tow << ", lon=" << pvtData.posn.lon << ", lat=" << pvtData.posn.lat << ", east=" << pvtData.east << ", north=" << pvtData.north << ", up=" << pvtData.up << ", msl_hght=" << pvtData.msl_hght << ", leap_scnds=" << pvtData.leap_scnds << ", wn_days=" << pvtData.wn_days << endl;
 #endif
         if (pvtData.fix == DIM_2D || pvtData.fix == DIM_3D) {
+            std::lock_guard<std::recursive_mutex> lock(liveView.vesselMutex);
             liveView.gpsVesselCoordinates.x = 180.0 * (pvtData.posn.lon / Support::PI);
             liveView.gpsVesselCoordinates.y = 180.0 * (pvtData.posn.lat / Support::PI);
             if (pvtData.fix == DIM_3D) {
@@ -715,6 +672,7 @@ GGA::GGA(LiveView &liveView) : liveView(liveView)
 // Global Positioning System Fix Data
 void GGA::sentenceData(string &id, DATAFIELDS &dataFields, string &sentence)
 {
+    std::lock_guard<std::recursive_mutex> lock(liveView.vesselMutex);
     (void)&id;
     (void)&sentence;
 #ifdef DEBUG
@@ -745,6 +703,7 @@ RMC::RMC(LiveView &liveView) : liveView(liveView)
 // Recommended Minimum Specific GPS/Transit Data
 void RMC::sentenceData(string &id, DATAFIELDS &dataFields, string &sentence)
 {
+    std::lock_guard<std::recursive_mutex> lock(liveView.vesselMutex);
     (void)&sentence;
 #ifdef DEBUG
     cout << "RMC" << endl;
@@ -787,6 +746,7 @@ VTG::VTG(LiveView &liveView) : liveView(liveView)
 // Track Made Good and Ground Speed
 void VTG::sentenceData(string &id, DATAFIELDS &dataFields, string &sentence)
 {
+    std::lock_guard<std::recursive_mutex> lock(liveView.vesselMutex);
     (void)&sentence;
 #ifdef DEBUG
     cout << "VTG" << endl;
@@ -827,6 +787,7 @@ VesselUpdateCallback::VesselUpdateCallback(LiveView &liveView) : liveView(liveVi
 void VesselUpdateCallback::operator()(Node *node, NodeVisitor *nodeVisitor)
 {
     liveView.relocateVessel(true);
+    liveView.applyVessel();
     traverse(node, nodeVisitor);
 }
 
@@ -837,19 +798,31 @@ void LiveView::normalZoomLevel()
 {
     if (videoNumber > 0) {
         VideoLayer* imageBackground = (VideoLayer *)playbackVideoModelSwitch->getChild(videoNumber);
-        imageBackground->setProjectionMatrixAsOrtho2D(0.0f, (float)playbackVideos[videoNumber]->s(), 0.0f, (float)playbackVideos[videoNumber]->t());
+        osg::Image *image = playbackVideos[videoNumber - 1]->getStream();
+        imageBackground->setProjectionMatrixAsOrtho2D(0.0f, (float)image->s(), 0.0f, (float)image->t());
     }
+}
+
+Viewpoint LiveView::tetherViewpoint()
+{
+    Viewpoint viewpoint;
+    viewpoint.setNode(vesselTransform.get());
+    viewpoint.heading() = osgEarth::Angle(0.0, osgEarth::Units::DEGREES);
+    viewpoint.pitch() = osgEarth::Angle(-89.0, osgEarth::Units::DEGREES);
+    viewpoint.range() = osgEarth::Distance(1344.1420285, osgEarth::Units::METERS);
+    return viewpoint;
 }
 
 void LiveView::changeTetherMode()
 {
-    if (earthManipulator->getTetherNode() != NULL) {
-        earthManipulator->setTetherNode(NULL);
+    if (earthManipulator->isTethering()) {
+        tethered = false;
+        earthManipulator->clearViewpoint();
     } else {
-        earthManipulator->setTetherNode(vesselTransform.get());
+        tethered = true;
+        earthManipulator->setViewpoint(tetherViewpoint(), VP_DURATION);
     }
 }
-
 void LiveView::changeView()
 {
     if (viewNumber != 0) {
@@ -895,7 +868,7 @@ void LiveView::play()
 {
     if (viewNumber == 2) {
         for (unsigned int videoIndex = 0; videoIndex < numberVideos; videoIndex++) {
-            if (playbackVideos[videoIndex]->getStatus() == Video::PLAYING) {
+            if (playbackVideos[videoIndex]->getPlaybackStatus() == ImageStream::PLAYING) {
                 playbackVideos[videoIndex]->pause();
             } else {
                 playbackVideos[videoIndex]->play();
@@ -912,7 +885,6 @@ void LiveView::stop()
         }
     }
 }
-
 void LiveView::cue()
 {
 }
@@ -921,209 +893,217 @@ void LiveView::rewind()
 {
 }
 
-void LiveView::addTexturedQuad(osgART::VideoGeode& geode,
+void LiveView::addTexturedQuad(osgART::VideoGeode& geode, Image *image,
+                               bool useTextureRectangle,
                                float width, float height,
                                float x, float y)
 {
-
-	float maxU(1.0);
-	float maxV(1.0);
-	
-	if (geode.getTextureMode() == osgART::VideoGeode::USE_TEXTURE_RECTANGLE) 
-        {
-            maxU = width;
-            maxV = height;
-        } else 
-        {
-            maxU = width / (float)osgART::nextPowerOfTwo((unsigned int)width);
-            maxV = height / (float)osgART::nextPowerOfTwo((unsigned int)height);
-        }
-	
-	osg::Geometry* geometry = new osg::Geometry();
-		
-	osg::Vec3Array* vcoords = new osg::Vec3Array();
-	geometry->setVertexArray(vcoords);
-
-	osg::Vec2Array* tcoords = new osg::Vec2Array();
-	geometry->setTexCoordArray(0, tcoords);
-
-	vcoords->push_back(osg::Vec3(x, y, 0.0f));
-	vcoords->push_back(osg::Vec3(x + width, y, 0.0f));
-	vcoords->push_back(osg::Vec3(x + width, y + height, 0.0f));
-	vcoords->push_back(osg::Vec3(x,  y + height, 0.0f));
-
-	tcoords->push_back(osg::Vec2(0.0f, maxV));
-	tcoords->push_back(osg::Vec2(maxU, maxV));
-	tcoords->push_back(osg::Vec2(maxU, 0.0f));
-	tcoords->push_back(osg::Vec2(0.0f, 0.0f));
-
-	geometry->addPrimitiveSet(new osg::DrawArrays(osg::PrimitiveSet::QUADS, 0, 4));
-
-	geode.addDrawable(geometry);
+    // osgART::VideoGeode does not bind the video to a texture, do it here
+    float maxU(1.0);
+    float maxV(1.0);
+    ref_ptr<Texture> texture;
+    if (useTextureRectangle) {
+        maxU = width;
+        maxV = height;
+        texture = new TextureRectangle(image);
+    } else {
+        // non power of two sizes are fine with any current OpenGL
+        Texture2D *texture2D = new Texture2D(image);
+        texture2D->setResizeNonPowerOfTwoHint(false);
+        texture2D->setFilter(Texture::MIN_FILTER, Texture::LINEAR);
+        texture2D->setFilter(Texture::MAG_FILTER, Texture::LINEAR);
+        texture2D->setWrap(Texture::WRAP_S, Texture::CLAMP_TO_EDGE);
+        texture2D->setWrap(Texture::WRAP_T, Texture::CLAMP_TO_EDGE);
+        texture = texture2D;
+    }
+    texture->setDataVariance(osg::Object::DYNAMIC);
+    osg::Geometry* geometry = new osg::Geometry();
+    osg::Vec3Array* vcoords = new osg::Vec3Array();
+    geometry->setVertexArray(vcoords);
+    osg::Vec2Array* tcoords = new osg::Vec2Array();
+    geometry->setTexCoordArray(0, tcoords);
+    vcoords->push_back(osg::Vec3(x, y, 0.0f));
+    vcoords->push_back(osg::Vec3(x + width, y, 0.0f));
+    vcoords->push_back(osg::Vec3(x + width, y + height, 0.0f));
+    vcoords->push_back(osg::Vec3(x,  y + height, 0.0f));
+    tcoords->push_back(osg::Vec2(0.0f, maxV));
+    tcoords->push_back(osg::Vec2(maxU, maxV));
+    tcoords->push_back(osg::Vec2(maxU, 0.0f));
+    tcoords->push_back(osg::Vec2(0.0f, 0.0f));
+    osg::Vec4Array* colors = new osg::Vec4Array();
+    colors->push_back(osg::Vec4(1.0f, 1.0f, 1.0f, 1.0f));
+    geometry->setColorArray(colors, osg::Array::BIND_OVERALL);
+    geometry->addPrimitiveSet(new osg::DrawArrays(osg::PrimitiveSet::QUADS, 0, 4));
+    StateSet *stateSet = geometry->getOrCreateStateSet();
+    stateSet->setTextureAttributeAndModes(0, texture.get(), StateAttribute::ON);
+    stateSet->setMode(GL_LIGHTING, StateAttribute::OFF | StateAttribute::PROTECTED);
+    stateSet->setMode(GL_CULL_FACE, StateAttribute::OFF);
+    geode.addDrawable(geometry);
 }
 
-Group* LiveView::createImageBackground(Image *video) {
-    return createImageBackground(video, NULL, 0.0, 0.0);
+Group* LiveView::createImageBackground(Image *image) {
+    return createImageBackground(image, NULL, 0.0, 0.0);
 }
 
-Group* LiveView::createImageBackground(Image *video, VideoLayer *layer,
+Group* LiveView::createImageBackground(Image *image, VideoLayer *layer,
                                        float x, float y) {
     if (layer == NULL) {
         layer = new VideoLayer();
-        layer->setSize(*video);
+        layer->setProjectionMatrixAsOrtho2D(0.0, (double)image->s(), 0.0, (double)image->t());
     }
 #ifdef WIN32
-    VideoGeode *_geode = new VideoGeode(VideoGeode::USE_TEXTURE_RECTANGLE, video);
+    const bool useTextureRectangle = true;
+    VideoGeode *_geode = new VideoGeode(image, VideoGeode::USE_TEXTURE_RECTANGLE);
 #else
-    VideoGeode *_geode = new VideoGeode(VideoGeode::USE_TEXTURE_2D, video);
+    const bool useTextureRectangle = false;
+    VideoGeode *_geode = new VideoGeode(image, VideoGeode::USE_TEXTURE_2D);
 #endif
-    addTexturedQuad(*_geode, video->s(), video->t(), x, y);
+    addTexturedQuad(*_geode, image, useTextureRectangle, image->s(), image->t(), x, y);
     layer->addChild(_geode);
     return layer;
 }
 
 void LiveView::setupVideo() {
-	// preload the video and tracker
-    _video_id = PluginManager::instance()->load("osgart_video_artoolkit2");
-#ifdef DEBUG
-    cout << "loaded osgart video with id " << _video_id << endl;
-#endif
-	//int _tracker_id = PluginManager::instance()->load("osgart_tracker_sstt");
-    _tracker_id = PluginManager::instance()->load("osgart_tracker_artoolkit2");
-#ifdef DEBUG
-    cout << "loaded osgart tracker with id " << _tracker_id << endl;
-#endif
+    // preload the ARToolKit 5 video and tracker plugin of osgART
+    if (!PluginManager::instance()->load("osgart_artoolkit5")) {
+        osg::notify(osg::FATAL) << "Failed to load the osgart_artoolkit5 plugin!" << endl;
+    }
+    _video_name = "osgart_video_artoolkit5";
+    _tracker_name = "osgart_tracker_artoolkit5";
     videoCallbacks = new VIDEO_CALLBACK[numberVideos];
     memset(videoCallbacks, 0, numberVideos * sizeof(VIDEO_CALLBACK));
-    playbackVideos = new VIDEO[numberVideos];
-    memset(playbackVideos, 0, numberVideos * sizeof(VIDEO));
+    playbackVideos = new ref_ptr<PlaybackVideo>[numberVideos];
 }
 
 int LiveView::addVideo(osg::Group *group, const string &usbDevice, int videoIndex) {
-	// Load a video plugin.
+    // Load a video plugin.
 #ifdef DEBUG
-    cout << "adding osgart video " << videoIndex << " with id " << _video_id << endl;
+    cout << "adding osgart video " << videoIndex << endl;
 #endif
-	ref_ptr<Video> video
-		= dynamic_cast<Video *>(PluginManager::instance()->get(_video_id));
-#ifdef DEBUG
-    cout << "added osgart video " << videoIndex << endl;
-#endif
+    ref_ptr<Video> video
+        = dynamic_cast<Video *>(PluginManager::instance()->get(_video_name));
     if (!video.valid()) {
-		osgEarth::notify(FATAL) << "Failed to open video plugin!" << endl;
+        osg::notify(osg::FATAL) << "Failed to open video plugin!" << endl;
         return 1;
     }
+    // each camera needs its own instance
     video = dynamic_cast<Video *>(video->clone(CopyOp::DEEP_COPY_ALL));
-	// check if an instance of the video stream could be started
-	if (!video.valid()) {   
-		// Without video an AR application can not work. Quit if none found.
-		osgEarth::notify(FATAL) << "Could not initialize video plugin!" << endl;
+    if (!video.valid()) {
+        // Without video an AR application can not work. Quit if none found.
+        osg::notify(osg::FATAL) << "Could not initialize video plugin!" << endl;
         return 1;
-	}
-	VideoConfiguration *videoConfiguration = video->getVideoConfiguration();
-    string deviceconfig
-        = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
-        "<dsvl_input>"
-        "<camera show_format_dialog=\"false\" friendly_name=\"" + usbDevice + "\">"
-        "<pixel_format>"
-        "<RGB32 flip_h=\"false\" flip_v=\"true\"/>"
-        "</pixel_format>"
-        "</camera>"
-        "</dsvl_input>";
-    videoConfiguration->deviceconfig = deviceconfig;
-	// Open the video. This will not yet start the video stream but will
-	// get information about the format of the video which is essential
-	// for the connected tracker
-	video->open();
+    }
+    VideoConfiguration *videoConfiguration = video->getOrCreateConfiguration();
+    // the ARToolKit 5 configuration of the camera, see libARvideo
+    string deviceconfig;
+    if (!videoConfig.empty()) {
+        // the videoConfig property: "{device}" stands for the found device
+        deviceconfig = videoConfig;
+        string::size_type pos = deviceconfig.find("{device}");
+        if (pos != string::npos) {
+            deviceconfig.replace(pos, 8, usbDevice);
+        }
+    } else if (usbDevice.compare(0, 5, "/dev/") == 0) {
+        deviceconfig = "-module=V4L2 -dev=" + usbDevice;
+    } else {
+        deviceconfig = usbDevice;
+    }
+    videoConfiguration->config = deviceconfig;
+    cout << "video " << videoIndex << " configuration: " << deviceconfig << endl;
+    // Initialize the video. This will not yet start the video stream but will
+    // get information about the format of the video which is essential
+    // for the connected tracker
+    if (!video->init()) {
+        osg::notify(osg::FATAL) << "Could not open video " << videoIndex << " with '" << deviceconfig << "'" << endl;
+        return 1;
+    }
+    VideoStream *videoStream = video->getStream();
 #ifdef DEBUG
     cout << "opened osgart video " << videoIndex << endl;
 #endif
     if (videoIndex == 0) {
         monitorVideoLayer = new VideoLayer();
-        monitorVideoLayer->setSize(video->s() * 3, video->t() * 3);
+        monitorVideoLayer->setProjectionMatrixAsOrtho2D(0.0, videoStream->s() * 3.0, 0.0, videoStream->t() * 3.0);
         monitorVideoLayer->getOrCreateStateSet()->setRenderBinDetails(0, "RenderBin");
         videoModelSwitch->addChild(monitorVideoLayer.get());
-
         playbackMonitorVideoLayer = new VideoLayer();
-        playbackMonitorVideoLayer->setSize(video->s() * 3, video->t() * 3);
+        playbackMonitorVideoLayer->setProjectionMatrixAsOrtho2D(0.0, videoStream->s() * 3.0, 0.0, videoStream->t() * 3.0);
         playbackMonitorVideoLayer->getOrCreateStateSet()->setRenderBinDetails(0, "RenderBin");
         playbackVideoModelSwitch->addChild(playbackMonitorVideoLayer.get());
     }
+    ref_ptr<VisualTracker> tracker;
     if (videoIndex == 0 && useTracker) {
         ref_ptr<MatrixTransform> arTransform = new MatrixTransform();
-        ref_ptr<Tracker> tracker = 
-            dynamic_cast<Tracker *>(PluginManager::instance()->get(_tracker_id));
-#ifdef DEBUG
-        cout << "opened osgart tracker" << endl;
-#endif
+        tracker = dynamic_cast<VisualTracker *>(PluginManager::instance()->get(_tracker_name));
         if (!tracker.valid()) {
             // Without tracker an AR application can not work. Quit if none found.
-            osgEarth::notify(FATAL) << "Could not initialize tracker plugin!" << endl;
+            osg::notify(osg::FATAL) << "Could not initialize tracker plugin!" << endl;
             return 1;
         }
-        // get the tracker calibration object
-        ref_ptr<Calibration> calibration = tracker->getOrCreateCalibration();
-        // load a calibration file
-        if (!calibration->load(string("data/camera_para.dat"))) {
+        // get the camera calibration object and load a calibration file
+        ref_ptr<CameraConfiguration> cameraConfiguration = tracker->getOrCreateCameraConfiguration();
+        if (!cameraConfiguration->load(string("data/camera_para.dat"))) {
             // the calibration file was non-existing or couldn't be loaded
-            osgEarth::notify(FATAL) << "Non existing or incompatible calibration file" << endl;
+            osg::notify(osg::FATAL) << "Non existing or incompatible calibration file" << endl;
             return 1;
         }
+        ref_ptr<Target> target = tracker->addTarget("single;data/patt.hiro;80;0;0");
+        if (!target.valid()) {
+            // Without a target an AR application can not work. Quit if none found.
+            osg::notify(osg::FATAL) << "Could not add target!" << endl;
+            return 1;
+        }
+        target->setActive(true);
         // set the image source for the tracker
-        tracker->setImage(video.get());
-        TrackerCallback::addOrSet(group, tracker.get());
-        ref_ptr<Marker> marker = tracker->addMarker("single;data/patt.hiro;80;0;0");
-#ifdef DEBUG
-        cout << "added osgart marker" << endl;
-#endif
-        //ref_ptr<Marker> marker = tracker->addMarker("peugeot_logo.jpg;8;7.6");
-        if (!marker.valid()) {
-            // Without marker an AR application can not work. Quit if none found.
-            osgEarth::notify(FATAL) << "Could not add marker!" << endl;
-            return 1;
-        }
-        marker->setActive(true);
-        attachDefaultEventCallbacks(arTransform.get(), marker.get());
+        tracker->setImage(videoStream);
+        tracker->init();
+        attachDefaultTargetCallbacks(arTransform.get(), target.get());
         arTransform->getOrCreateStateSet()->setRenderBinDetails(100, "RenderBin");
-        ref_ptr<Group> videoBackground = createImageBackground(video.get());
+        ref_ptr<Group> videoBackground = createImageBackground(videoStream);
         videoBackground->getOrCreateStateSet()->setRenderBinDetails(0, "RenderBin");
-        ref_ptr<Camera> camera = calibration->createCamera();
+        ref_ptr<Camera> camera = createBasicCamera(cameraConfiguration.get());
         camera->addChild(arTransform.get());
         camera->addChild(videoBackground.get());
         videoModelSwitch->addChild(camera.get());
     } else {
-        ref_ptr<Group> videoBackground = createImageBackground(video.get());
+        ref_ptr<Group> videoBackground = createImageBackground(videoStream);
         videoBackground->getOrCreateStateSet()->setRenderBinDetails(0, "RenderBin");
         videoModelSwitch->addChild(videoBackground.get());
     }
-    createImageBackground(video.get(), monitorVideoLayer.get(),
-                          videoIndex % 2 == 0 ? 0.0 : video->s() * 2,
-                          videoIndex / 2 == 0 ? 0.0 : video->t() * 2);
-    VIDEO_CALLBACK videoCallback
-        = new VideoCallback(*this, video.get(), videoIndex);
-    videoCallbacks[videoIndex] = videoCallback;
-    addEventCallback(group, videoCallback);
+    createImageBackground(videoStream, monitorVideoLayer.get(),
+                          videoIndex % 2 == 0 ? 0.0 : videoStream->s() * 2,
+                          videoIndex / 2 == 0 ? 0.0 : videoStream->t() * 2);
     stringstream dirStream;
     dirStream << dataDirectory << FILE_SEPARATOR << "video_" << videoIndex;
     string dir = dirStream.str();
     Support::makeDirs(dir);
     cout << "video write directory: " << dir << endl;
-	ref_ptr<Video> playbackVideo = new LiveViewPlaybackVideo(*this);
-    playbackVideos[videoIndex] = playbackVideo.get();
-	VideoConfiguration *playbackVideoConfiguration
-        = playbackVideo->getVideoConfiguration();
-    playbackVideoConfiguration->deviceconfig = dir;
-    playbackVideo->open();
-    ref_ptr<Group> videoBackground = createImageBackground(playbackVideo.get());
+    ref_ptr<PlaybackVideo> playbackVideo = new LiveViewPlaybackVideo(*this);
+    playbackVideos[videoIndex] = playbackVideo;
+    playbackVideo->getOrCreateConfiguration()->config = dir;
+    // show something with the size of the camera until images are recorded
+    playbackVideo->setDefaultSize(videoStream->s(), videoStream->t());
+    playbackVideo->init();
+    ref_ptr<Group> videoBackground = createImageBackground(playbackVideo->getStream());
     videoBackground->getOrCreateStateSet()->setRenderBinDetails(0, "RenderBin");
     playbackVideoModelSwitch->addChild(videoBackground.get());
-    createImageBackground(playbackVideo.get(), playbackMonitorVideoLayer.get(),
-                          videoIndex % 2 == 0 ? 0.0 : playbackVideo->s() * 2,
-                          videoIndex / 2 == 0 ? 0.0 : playbackVideo->t() * 2);
-	video->start();
+    createImageBackground(playbackVideo->getStream(), playbackMonitorVideoLayer.get(),
+                          videoIndex % 2 == 0 ? 0.0 : playbackVideo->getStream()->s() * 2,
+                          videoIndex / 2 == 0 ? 0.0 : playbackVideo->getStream()->t() * 2);
+    // the callback keeps the videos alive and updates them in every frame
+    VIDEO_CALLBACK videoCallback
+        = new VideoCallback(*this, video.get(), videoIndex);
+    videoCallback->playbackVideo = playbackVideo;
+    videoCallbacks[videoIndex] = videoCallback;
+    group->addEventCallback(videoCallback);
+    if (tracker.valid()) {
+        // nested in the video callback: runs after the video has been updated
+        TrackerUpdateCallback::addOrSet(group, tracker.get());
+        tracker->start();
+    }
+    video->start();
     return 0;
 }
-
 void LiveView::openVideoListStreams()
 {
     for (unsigned int videoIndex = 0; videoIndex < numberVideos; videoIndex++) {
@@ -1144,7 +1124,7 @@ void LiveView::closeVideoListStreams()
     }
 }
 
-LiveView::LiveView() : nmea(183), nmeaOutStream(NULL), videoCallbacks(NULL), earthManipulator(NULL), controlPanel(NULL), ocean(NULL), sky(NULL), objectPlacer(NULL), darkBlue(NULL), gpsListenerThread(NULL), countedAngle(false), disableAudio(false), disableGPS(false), fixedNorth(false), fullZoneCircle(false), garmin(false), groundSpeedInKmh(false), recordNMEA(false), sceneryMode(false), showTracks(false), showingTracks(false), stopped(false), testing(false), useMGRS(false), useDMS(false), useDD(false), useTracker(false), recordVideoImages(false), _video_id(0), _tracker_id(0), angleSeconds(0.0), lastTrackAngle(0.0), vesselAngle(0.0), vesselVelocity(0.0), vesselZoneRadius(0.0), trackAngle(0.0), trackTimeRate(0.0), trackToleranceSecs(0.0), videoNumber(0), viewNumber(0), numberVideos(0), usbPacketSize(0L), idVendor(0), idProduct(0), gpsBuffer(NULL), garminSeconds(0.0) {
+LiveView::LiveView() : nmea(183), nmeaOutStream(NULL), videoCallbacks(NULL), earthManipulator(NULL), controlPanel(NULL), vesselDirty(false), vesselAngleDirty(false), homeViewpointPending(false), tethered(false), darkBlue(NULL), gpsListenerThread(NULL), countedAngle(false), disableAudio(false), disableGPS(false), fixedNorth(false), fullZoneCircle(false), garmin(false), groundSpeedInKmh(false), recordNMEA(false), sceneryMode(false), showTracks(false), showingTracks(false), stopped(false), testing(false), useMGRS(false), useDMS(false), useDD(false), useTracker(false), recordVideoImages(false), angleSeconds(0.0), lastTrackAngle(0.0), vesselAngle(0.0), vesselVelocity(0.0), vesselZoneRadius(0.0), trackAngle(0.0), trackTimeRate(0.0), trackToleranceSecs(0.0), videoNumber(0), viewNumber(0), numberVideos(0), usbPacketSize(0L), idVendor(0), idProduct(0), gpsBuffer(NULL), garminSeconds(0.0) {
     memset(&angleTime, 0, sizeof angleTime);
     memset(&gpsTime, 0, sizeof gpsTime);
     struct tm tm;
@@ -1152,28 +1132,35 @@ LiveView::LiveView() : nmea(183), nmeaOutStream(NULL), videoCallbacks(NULL), ear
     tm.tm_mday = 31;
     tm.tm_mon = 11;
     tm.tm_year = 89;
+#ifdef WIN32
     garminTime = mktime(&tm) - _timezone;
+#else
+    garminTime = mktime(&tm) - timezone;
+#endif
 }
 
 LiveView::~LiveView() {
-    raise(SIGINT);
-    int error = 0;
-    if (gpsListenerThread && gpsListenerThread->cancel() ||
-        gpsListenerThread && gpsListenerThread->join()) {
-        error = errno;
-    }
+    // finish the recordings first: the raise below ends the process
     closeVideoListStreams();
     if (nmeaOutStream != NULL) {
         nmeaOutStream->close();
         nmeaOutStream = NULL;
     }
-    delete videoCallbacks;
-    delete playbackVideos;
+    int error = 0;
+    if (gpsListenerThread != NULL) {
+        // wakes up the GPS listener that is blocked in reading the GPS
+        raise(SIGINT);
+        if (gpsListenerThread->cancel() ||
+            gpsListenerThread->join()) {
+            error = errno;
+        }
+    }
+    delete[] videoCallbacks;
+    delete[] playbackVideos;
     if (error != 0) {
         throw Support::makeMessage("OpenThreads", strerror(error));
     }
 }
-
 void LiveView::readProperties()
 {
     common::Properties properties;
@@ -1186,6 +1173,10 @@ void LiveView::readProperties()
             NMEADirectory = Support::toPhysicalPath(value);
         } else if (name == "altitude") {
             gpsVesselCoordinates.z = atof(value.c_str());
+        } else if (name == "videoConfig") {
+            videoConfig = value;
+        } else if (name == "useTracker") {
+            useTracker = Support::isTrueOrFalse(value);
         } else if (name == "countedAngle") {
             countedAngle = Support::isTrueOrFalse(value);
         } else if (name == "dataDirectory") {
@@ -1285,8 +1276,12 @@ void LiveView::extrapolateVesselCoordinates()
       */
 }
 
+// Called by the GPS threads and by the update traversal: only the state of
+// the vessel is computed here. applyVessel() moves the scene graph and the
+// camera in the update traversal.
 bool LiveView::relocateVessel(bool extraPolate)
 {
+    std::lock_guard<std::recursive_mutex> lock(vesselMutex);
     if (lastVesselCoordinates == gpsVesselCoordinates) {
         if (extraPolate) {
             extrapolateVesselCoordinates();
@@ -1307,22 +1302,45 @@ bool LiveView::relocateVessel(bool extraPolate)
                 }
             }
         } else {
-            Viewpoint viewpoint(gpsVesselCoordinates.x, gpsVesselCoordinates.y, gpsVesselCoordinates.z, 0.0, -89.0, 1344.1420285);
-            earthManipulator->setViewpoint(viewpoint, VP_DURATION );
+            homeViewpointPending = true;
         }
         ftime(&gpsTime);
         lastVesselCoordinates = gpsVesselCoordinates;
         vesselCoordinates = gpsVesselCoordinates;
         setVesselAngle();
-        vesselAngleTransform->setMatrix(Matrix::rotate(-vesselAngle, 0.0f, 0.0f, 1.0f));
-        //vesselAngleTransform->setMatrix(Matrix::rotate(vesselAngle - PI / 2.0f, 0.0f, 0.0f, 1.0f));
+        vesselAngleDirty = true;
     }
-    Matrixd matrix;
-    objectPlacer->createPlacerMatrix(vesselCoordinates.y, vesselCoordinates.x, vesselCoordinates.z, matrix);
-    vesselTransform->setMatrix(matrix);
+    vesselDirty = true;
     return true;
 }
 
+void LiveView::applyVessel()
+{
+    std::lock_guard<std::recursive_mutex> lock(vesselMutex);
+    if (homeViewpointPending && earthManipulator != NULL) {
+        homeViewpointPending = false;
+        if (tethered) {
+            earthManipulator->setViewpoint(tetherViewpoint(), VP_DURATION);
+        } else {
+            Viewpoint viewpoint("home", gpsVesselCoordinates.x, gpsVesselCoordinates.y, gpsVesselCoordinates.z, 0.0, -89.0, 1344.1420285);
+            earthManipulator->setViewpoint(viewpoint, VP_DURATION);
+        }
+    }
+    if (vesselAngleDirty && vesselAngleTransform.valid()) {
+        vesselAngleDirty = false;
+        vesselAngleTransform->setMatrix(Matrix::rotate(-vesselAngle, 0.0f, 0.0f, 1.0f));
+    }
+    if (vesselDirty && vesselTransform.valid() && mapNode.valid()) {
+        vesselDirty = false;
+        // the vessel coordinates are WGS84 longitude, latitude and altitude
+        GeoPoint point(SpatialReference::get("wgs84"),
+                       vesselCoordinates.x, vesselCoordinates.y, vesselCoordinates.z,
+                       osgEarth::ALTMODE_ABSOLUTE);
+        Matrixd matrix;
+        point.transform(mapNode->getMapSRS()).createLocalToWorld(matrix);
+        vesselTransform->setMatrix(matrix);
+    }
+}
 void LiveView::setVesselAngle()
 {
     timeb currentTime;
@@ -1358,12 +1376,12 @@ void LiveView::writeVideoImage(Video *video, string name, int videoIndex)
 {
     stringstream nameStream;
     nameStream << dataDirectory << FILE_SEPARATOR << "video_" << videoIndex << FILE_SEPARATOR << name;
-    video->getMutex().lock();
-    writeImageFile(*video, nameStream.str());
-    video->getMutex().unlock();
+    {
+        OpenThreads::ScopedLock<OpenThreads::Mutex> lock(video->getMutex());
+        writeImageFile(*video->getStream(), nameStream.str());
+    }
     *videoCallbacks[videoIndex]->videoListStream << name << endl;
 }
-
 void LiveView::flipVideoImages()
 {
     for (unsigned int videoIndex = 0; videoIndex < numberVideos; videoIndex++) {
@@ -1486,6 +1504,7 @@ void LiveView::setupApplicationUsage(ArgumentParser &arguments)
     applicationUsage->addCommandLineOption("--login <url> <username> <password>", "Provide authentication information for http file access.");
     applicationUsage->addCommandLineOption("--numberVideos <number of cameras>", "Provide number of video cameras.");
     applicationUsage->addCommandLineOption("--sky", "activates the atmospheric model");
+    applicationUsage->addCommandLineOption("--tracker", "tracks the ARToolKit pattern in the first video (or useTracker=true in LiveView.properties)");
     applicationUsage->addCommandLineOption("--ocean", "activates the ocean surface model");
     applicationUsage->addCommandLineOption("--dms", "format coordinates as degrees/minutes/seconds");
     applicationUsage->addCommandLineOption("--mgrs", "format coordinates as MGRS");
@@ -1511,7 +1530,7 @@ void LiveView::setupNMEA()
 
 Node *LiveView::getVessel()
 {
-    ref_ptr<Geometry> vesselGeometry = new Geometry();
+    ref_ptr<osg::Geometry> vesselGeometry = new osg::Geometry();
     ref_ptr<Vec3Array> vesselVertexArray = new Vec3Array(28);
     float x1 = 300.0f, x2 = 200.0f, x3 = 30.0f, y1 = 400.0f, y2 = 300.0f, y3 = 30.0f, z = 30.0f;
     (*vesselVertexArray)[0].set(0.0f, y1, 0.0f);
@@ -1546,7 +1565,7 @@ Node *LiveView::getVessel()
     (*normalArray)[0].set(0.0f, 0.0f, 1.0f);
     vesselGeometry->setVertexArray(vesselVertexArray.get());
     vesselGeometry->setNormalArray(normalArray.get());
-    vesselGeometry->setNormalBinding(Geometry::BIND_OVERALL);
+    vesselGeometry->setNormalBinding(osg::Geometry::BIND_OVERALL);
     ref_ptr<PrimitiveSet> primitiveSet = new DrawArrays(PrimitiveSet::POLYGON, 0, 4);
     vesselGeometry->addPrimitiveSet(primitiveSet.get());
     primitiveSet = new DrawArrays(PrimitiveSet::POLYGON, 4, 4);
@@ -1565,7 +1584,7 @@ Node *LiveView::getVessel()
     ref_ptr<Vec4Array> vesselColors = new Vec4Array(1);
     (*vesselColors)[0] = *darkBlue;
     vesselGeometry->setColorArray(vesselColors.get());
-    vesselGeometry->setColorBinding(Geometry::BIND_OVERALL);
+    vesselGeometry->setColorBinding(osg::Geometry::BIND_OVERALL);
     Geode *vessel = new Geode();
     vessel->addDrawable(vesselGeometry.get());
     return vessel;
@@ -1592,6 +1611,8 @@ void LiveView::setupVessel()
 int LiveView::run(int argc, char **argv)
 {
     ArgumentParser arguments(&argc, argv);
+    // osgEarth 3 has to be initialized before anything of it is used
+    osgEarth::initialize(arguments);
     setupApplicationUsage(arguments);
     unsigned int helpType = arguments.readHelpType();
     if (helpType != 0) {
@@ -1624,6 +1645,9 @@ int LiveView::run(int argc, char **argv)
     }
     bool useOcean      = arguments.read("--ocean");
     bool useCoords     = arguments.read("--coords") || useMGRS || useDMS || useDD;
+    if (arguments.read("--tracker")) {
+        useTracker = true;
+    }
     bool useOrtho      = arguments.read("--ortho");
     bool useAutoClip   = arguments.read("--autoclip");
     bool doVideoImageFlip = arguments.read("--flipVideoImages");
@@ -1657,13 +1681,13 @@ int LiveView::run(int argc, char **argv)
     ref_ptr<Group> earthGroup = new Group();
     earthGroup->addChild( earthNode );
 
-    ref_ptr<osgEarth::MapNode> mapNode = osgEarth::MapNode::findMapNode( earthNode );
+    mapNode = osgEarth::MapNode::findMapNode( earthNode.get() );
     if ( !mapNode.valid() ) {
         cout << "Loaded scene graph does not contain a MapNode - aborting" << endl;
         return 0L;
     }
     // install a canvas for any UI controls we plan to create:
-    ControlCanvas* canvas = ControlCanvas::get(&viewer, false);
+    ControlCanvas* canvas = ControlCanvas::getOrCreate(&viewer);
 
     Container* mainContainer = canvas->addControl( new VBox() );
     mainContainer->setBackColor( Color(Color::Black, 0.8) );
@@ -1702,11 +1726,13 @@ int LiveView::run(int argc, char **argv)
     // Adding a sky model:
     if ( useSky || !skyConf.empty() ) {
         double hours = skyConf.value( "hours", 12.0 );
-        sky = new SkyNode( mapNode->getMap() );
-        sky->setDateTime( 2011, 3, 6, hours );
+        sky = SkyNode::create();
+        sky->setDateTime( DateTime(2011, 3, 6, hours) );
         sky->attach( &viewer );
-        earthGroup->addChild( sky );
-        Control* skyControl = SkyControlFactory(*this).create(sky, &viewer);
+        // the sky has to be the parent of the map to light it
+        earthGroup->replaceChild( earthNode.get(), sky.get() );
+        sky->addChild( earthNode.get() );
+        Control* skyControl = SkyControlFactory(*this).create(sky.get(), &viewer);
         if ( skyControl ) {
             mainContainer->addControl( skyControl );
         }
@@ -1714,10 +1740,11 @@ int LiveView::run(int argc, char **argv)
 
     // Adding an ocean model:
     if ( useOcean || !oceanConf.empty() ) {
-        ocean = new OceanSurfaceNode( mapNode, oceanConf);
-        if ( ocean ) {
-            earthGroup->addChild( ocean );
-            Control* oceanControl = OceanControlFactory(*this).create(ocean, &viewer);
+        // the ocean is a layer of the map in osgEarth 3
+        ocean = new SimpleOceanLayer( SimpleOceanLayer::Options(oceanConf) );
+        if ( ocean.valid() ) {
+            mapNode->getMap()->addLayer( ocean.get() );
+            Control* oceanControl = OceanControlFactory(*this).create(ocean.get(), &viewer);
             if ( oceanControl ) {
                 mainContainer->addControl( oceanControl );
             }
@@ -1726,11 +1753,9 @@ int LiveView::run(int argc, char **argv)
 
     // Load a KML file if specified
     if ( !kmlFile.empty() ) {
-        KMLOptions kmlOptions;
+        osgEarth::KML::KMLOptions kmlOptions;
         kmlOptions.declutter() = true;
-        kmlOptions.defaultIconImage() = URI(KML_PUSHPIN_URL).getImage();
-
-        Node* kml = KML::load( URI(kmlFile), mapNode, kmlOptions );
+        Node* kml = osgEarth::KML::load( URI(kmlFile), mapNode.get(), kmlOptions );
         if ( kml )
             {
                 Control* annotationGraphControl = AnnotationGraphControlFactory(*this).create(kml, &viewer);
@@ -1748,7 +1773,7 @@ int LiveView::run(int argc, char **argv)
     // Annotations in the map node externals:
     if ( !annoConf.empty() ) {
         Group* annotations = 0L;
-        AnnotationRegistry::instance()->create( mapNode, annoConf, annotations );
+        AnnotationRegistry::instance()->create( mapNode.get(), annoConf, NULL, annotations );
         if ( annotations )
             {
                 earthGroup->addChild( annotations );
@@ -1757,22 +1782,23 @@ int LiveView::run(int argc, char **argv)
 
     // Configure the de-cluttering engine for labels and annotations:
     if ( !declutterConf.empty() ) {
-        Decluttering::setOptions( DeclutteringOptions(declutterConf) );
+        osgEarth::ScreenSpaceLayout::setOptions( osgEarth::ScreenSpaceLayoutOptions(declutterConf) );
     }
     
     // Configure the mouse coordinate readout:
     if ( useCoords ) { 
-        Control* mouseCoords = MouseCoordsControlFactory(*this).create(mapNode, &viewer);
+        Control* mouseCoords = MouseCoordsControlFactory(*this).create(mapNode.get(), &viewer);
         canvas->addControl(mouseCoords);
     }
 
     // Configure for an ortho camera:
     if ( useOrtho ) {
-        earthManipulator->getSettings()->setCameraProjection( EarthManipulator::PROJ_ORTHOGRAPHIC );
+        // osgEarth 3 has no orthographic mode in the EarthManipulator any more
+        cout << "--ortho is not supported by osgEarth 3 and is ignored" << endl;
     }
 
     if (useAutoClip ) {
-        viewer.getCamera()->addCullCallback( new AutoClipPlaneCullCallback(mapNode) );
+        viewer.getCamera()->addCullCallback( new AutoClipPlaneCullCallback(mapNode.get()) );
     }
 
     earthGroup->addChild( canvas );
@@ -1790,7 +1816,14 @@ int LiveView::run(int argc, char **argv)
     playbackVideoModelSwitch = new Switch();
 
     vector<string> videoDevices = USBFinder::findUSBDevices("Image");
-    numberVideos = numberVideos == 0 ? videoDevices.size() : min(numberVideos, videoDevices.size());
+    if (!videoConfig.empty()) {
+        // an explicit videoConfig also works without a device that can be found
+        // (image files, network streams, ...): at least one camera is used
+        while (videoDevices.size() < (numberVideos == 0 ? 1 : numberVideos)) {
+            videoDevices.push_back("");
+        }
+    }
+    numberVideos = numberVideos == 0 ? videoDevices.size() : (unsigned int)min((size_t)numberVideos, videoDevices.size());
     setupVideo();
 
     ref_ptr<Group> sceneGroup = new Group();
@@ -1822,7 +1855,7 @@ int LiveView::run(int argc, char **argv)
 
     viewer.setSceneData(sceneGroup);
 
-    viewer.addEventHandler(new EventHandler(*this));
+    viewer.addEventHandler(new LiveViewEventHandler(*this));
 
     // add some stock OSG handlers:
     viewer.addEventHandler(new HelpHandler(arguments.getApplicationUsage()));
@@ -1834,13 +1867,14 @@ int LiveView::run(int argc, char **argv)
     viewer.addEventHandler(new LODScaleHandler());
     viewer.addEventHandler(new StateSetManipulator(viewer.getCamera()->getOrCreateStateSet()));
 
-    objectPlacer = new ObjectPlacer(earthNode.get());
     relocateVessel(false);
+    applyVessel();
     if (recordNMEA) {
         nmeaOutStream = new osgDB::ofstream((dataDirectory + FILE_SEPARATOR + "nmea.txt").c_str());
     }
     if (!disableGPS) {
-        earthManipulator->setTetherNode(vesselTransform.get());
+        tethered = true;
+        earthManipulator->setViewpoint(tetherViewpoint());
         if (!serialPortName.empty()) {
             cout << "Reading GPS from serial port" << endl;
             SerialBuffer *serialBuffer = new SerialBuffer(serialPortName);
@@ -1875,7 +1909,7 @@ int main(int argc, char **argv)
 {
     int returnValue = 0;
     LiveView *liveView = NULL;
-    osgEarth::setNotifyLevel(ALWAYS);
+    osgEarth::setNotifyLevel(osg::ALWAYS);
     try {
         liveView = new LiveView();
         returnValue = liveView->run(argc, argv);
